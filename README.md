@@ -147,7 +147,7 @@ OCR扫描工具服务器/
 
 2、点击`start_all.bat`运行前后端服务，
 
-后端运行在 http://localhost:8000
+后端运行在 http://localhost:8080（默认端口；如需改回 8000，在 `backend/.env` 设置 `PORT=8000`）
 
 前端运行在 http://localhost:5173 , 浏览器输入该地址就能访问，默认用户名`mjsk`  默认密码`mjsk`
 
@@ -178,8 +178,8 @@ docker-compose up -d
 | 地址 | 说明 |
 |------|------|
 | http://localhost:5173 | 前端页面 |
-| http://localhost:8000 | 后端 API |
-| http://localhost:8000/docs | API 文档（Swagger） |
+| http://localhost:8080 | 后端 API |
+| http://localhost:8080/docs | API 文档（Swagger） |
 | http://localhost:7950 | OCR 推理服务 |
 
 **手机访问**：确保手机和电脑在同一局域网，使用电脑 IP 访问 `http://<电脑IP>:5173`。
@@ -344,6 +344,21 @@ python tests/test_concurrent_db.py
 python -c "from database import init_db, get_journal_mode; init_db(); print(get_journal_mode())"
 # 期望输出: wal
 ```
+
+### 7. 后端启动报 `[Errno 13] bind on ('0.0.0.0', 8000)` 失败
+后端默认端口 `8080`（因 `8000` 常被其他服务占用）。如需改回 8000：
+
+```env
+# backend/.env
+PORT=8000
+```
+
+同时改 `frontend/vite.config.js` 的 proxy target 为 `http://localhost:8000`。
+
+**若 8000 已被未知 `Manager.exe`/`ManagerService.exe`（无 Path、SessionId=0）进程占用**：这是恶意软件/挖矿木马伪装，**不要直接 kill**（会立即被父进程重启）。建议：
+1. 立即用杀毒软件全盘扫描
+2. 检查启动项 `msconfig` / 任务计划程序
+3. 改用其他端口启动 OCR 工具（推荐）
 
 ## MCP 服务器（Model Context Protocol）
 

@@ -16,11 +16,11 @@ export default defineConfig({
     allowedHosts: ['myocr.mjhome.top', '.mjhome.top'],
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        target: 'http://localhost:8080',
         changeOrigin: true
       },
       '/uploads': {
-        target: 'http://localhost:8000',
+        target: 'http://localhost:8080',
         changeOrigin: true
       }
     }

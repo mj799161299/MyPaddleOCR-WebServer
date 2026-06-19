@@ -7,7 +7,8 @@ class Settings(BaseSettings):
     APP_NAME: str = "OCR扫描工具 Web版"
     DEBUG: bool = False
     HOST: str = "0.0.0.0"
-    PORT: int = 8000
+    # 默认 8080（8000 常被其他服务占用）；可通过 .env 中 PORT=8000 改回
+    PORT: int = 8080
 
     # JWT配置
     SECRET_KEY: str = "your-secret-key-change-in-production"
