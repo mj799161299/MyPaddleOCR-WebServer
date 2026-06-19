@@ -1,4 +1,19 @@
 @echo off
+REM ========================================
+REM  OCR Backend Server
+REM ========================================
+REM  Activates PaddleOCR-Server conda env and starts FastAPI on port 8080.
+REM
+REM  Conda path detection order:
+REM    1. .conda_path cached file
+REM    2. Common install locations
+REM    3. Drive letter scan
+REM    4. Manual prompt
+REM ========================================
+
+REM Force UTF-8 codepage to handle non-ASCII paths in env values.
+chcp 65001 >nul 2>&1
+
 setlocal enabledelayedexpansion
 
 echo ========================================
@@ -6,90 +21,73 @@ echo   OCR Backend Server
 echo ========================================
 echo.
 
-:: ============================================================
-::  Step 0: Resolve Anaconda path
-:: ============================================================
+REM ============================================================
+REM  Step 0: Resolve Anaconda path
+REM ============================================================
 set "CONDA_PATH_FILE=%~dp0.conda_path"
 set "CONDA_ROOT="
 
-:: 0a - Read saved path
+REM 0a - Read cached path
 if exist "%CONDA_PATH_FILE%" (
-    set /p SAVED=<"%CONDA_PATH_FILE%"
-    set "SAVED=!SAVED:"=!"
-    if exist "!SAVED!\condabin\conda.bat"    set "CONDA_ROOT=!SAVED!"
-    if not defined CONDA_ROOT if exist "!SAVED!\Scripts\conda.exe"  set "CONDA_ROOT=!SAVED!"
-    if defined CONDA_ROOT (
-        echo   Using saved Anaconda: !CONDA_ROOT!
-        goto :step0_done
+    for /f "usebackq delims=" %%i in ("%CONDA_PATH_FILE%") do (
+        set "SAVED=%%i"
     )
-    echo   [WARN] Saved path invalid, re-detecting...
+    if exist "!SAVED!\condabin\conda.bat" set "CONDA_ROOT=!SAVED!"
+    if not defined CONDA_ROOT if exist "!SAVED!\Scripts\conda.exe" set "CONDA_ROOT=!SAVED!"
+    if defined CONDA_ROOT (
+        echo   Using cached Anaconda: !CONDA_ROOT!
+    ) else (
+        echo   [WARN] Cached path invalid, re-detecting...
+    )
 )
 
-:: 0b - Registry (user install)
-for /f "tokens=2,*" %%a in ('reg query "HKCU\Software\Python\ContinuumAnalytics" /s 2^>nul ^| findstr /r "^.*InstallPath.*REG_SZ"') do set "CONDA_ROOT=%%b"
+REM 0b - Common paths
+if not defined CONDA_ROOT if exist "%USERPROFILE%\Anaconda3\condabin\conda.bat" set "CONDA_ROOT=%USERPROFILE%\Anaconda3"
+if not defined CONDA_ROOT if exist "%USERPROFILE%\miniconda3\condabin\conda.bat" set "CONDA_ROOT=%USERPROFILE%\miniconda3"
+if not defined CONDA_ROOT if exist "%USERPROFILE%\Miniconda3\condabin\conda.bat" set "CONDA_ROOT=%USERPROFILE%\Miniconda3"
+if not defined CONDA_ROOT if exist "D:\SOFTWARE\Anaconda\condabin\conda.bat" set "CONDA_ROOT=D:\SOFTWARE\Anaconda"
+if not defined CONDA_ROOT if exist "%PROGRAMDATA%\Anaconda3\condabin\conda.bat" set "CONDA_ROOT=%PROGRAMDATA%\Anaconda3"
+if not defined CONDA_ROOT if exist "%PROGRAMDATA%\miniconda3\condabin\conda.bat" set "CONDA_ROOT=%PROGRAMDATA%\miniconda3"
+if not defined CONDA_ROOT if exist "%PROGRAMDATA%\Miniconda3\condabin\conda.bat" set "CONDA_ROOT=%PROGRAMDATA%\Miniconda3"
 
-:: 0c - Registry (system-wide install)
-if not defined CONDA_ROOT (
-    for /f "tokens=2,*" %%a in ('reg query "HKLM\Software\Python\ContinuumAnalytics" /s 2^>nul ^| findstr /r "^.*InstallPath.*REG_SZ"') do set "CONDA_ROOT=%%b"
-)
-
-:: 0d - Common paths
-if not defined CONDA_ROOT if exist "%USERPROFILE%\Anaconda3\condabin\conda.bat"     set "CONDA_ROOT=%USERPROFILE%\Anaconda3"
-if not defined CONDA_ROOT if exist "%USERPROFILE%\miniconda3\condabin\conda.bat"     set "CONDA_ROOT=%USERPROFILE%\miniconda3"
-if not defined CONDA_ROOT if exist "%USERPROFILE%\Miniconda3\condabin\conda.bat"     set "CONDA_ROOT=%USERPROFILE%\Miniconda3"
-if not defined CONDA_ROOT if exist "D:\SOFTWARE\Anaconda\condabin\conda.bat"         set "CONDA_ROOT=D:\SOFTWARE\Anaconda"
-if not defined CONDA_ROOT if exist "%PROGRAMDATA%\Anaconda3\condabin\conda.bat"      set "CONDA_ROOT=%PROGRAMDATA%\Anaconda3"
-if not defined CONDA_ROOT if exist "%PROGRAMDATA%\miniconda3\condabin\conda.bat"      set "CONDA_ROOT=%PROGRAMDATA%\miniconda3"
-if not defined CONDA_ROOT if exist "%PROGRAMDATA%\Miniconda3\condabin\conda.bat"      set "CONDA_ROOT=%PROGRAMDATA%\Miniconda3"
-
-:: 0e - Scan drive roots
+REM 0c - Scan drive roots
 if not defined CONDA_ROOT (
     for %%D in (C D E F G H I J K) do (
-        if exist "%%D:\Anaconda3\condabin\conda.bat"    set "CONDA_ROOT=%%D:\Anaconda3"
-        if exist "%%D:\Anaconda\condabin\conda.bat"      set "CONDA_ROOT=%%D:\Anaconda"
-        if exist "%%D:\miniconda3\condabin\conda.bat"    set "CONDA_ROOT=%%D:\miniconda3"
-        if exist "%%D:\Miniconda3\condabin\conda.bat"    set "CONDA_ROOT=%%D:\Miniconda3"
-        if exist "%%D:\Anaconda\Scripts\conda.exe"       set "CONDA_ROOT=%%D:\Anaconda"
-        if exist "%%D:\Anaconda3\Scripts\conda.exe"      set "CONDA_ROOT=%%D:\Anaconda3"
-        if defined CONDA_ROOT goto :step0_done
+        if not defined CONDA_ROOT if exist "%%D:\Anaconda3\condabin\conda.bat" set "CONDA_ROOT=%%D:\Anaconda3"
+        if not defined CONDA_ROOT if exist "%%D:\Anaconda\condabin\conda.bat" set "CONDA_ROOT=%%D:\Anaconda"
+        if not defined CONDA_ROOT if exist "%%D:\miniconda3\condabin\conda.bat" set "CONDA_ROOT=%%D:\miniconda3"
+        if not defined CONDA_ROOT if exist "%%D:\Miniconda3\condabin\conda.bat" set "CONDA_ROOT=%%D:\Miniconda3"
     )
 )
 
-:: 0f - Prompt user
-:prompt_conda
-echo.
-echo   Anaconda / Miniconda not found automatically.
-echo   Please enter your installation path.
-echo   Example: D:\SOFTWARE\Anaconda
-echo.
-set "CONDA_ROOT="
-set /p "CONDA_ROOT=Path: "
-if "!CONDA_ROOT!"=="" (
-    echo   [ERROR] Path cannot be empty.
-    goto :prompt_conda
+REM 0d - Manual prompt
+if not defined CONDA_ROOT (
+    echo.
+    echo   Anaconda / Miniconda not found automatically.
+    echo   Please enter your installation path.
+    echo   Example: D:\SOFTWARE\Anaconda
+    echo.
+    :prompt_conda
+    set "CONDA_ROOT="
+    set /p "CONDA_ROOT=Path: "
+    if "!CONDA_ROOT!"=="" goto :prompt_conda
+    set "CONDA_ROOT=!CONDA_ROOT:"=!"
+    if "!CONDA_ROOT:~-1!"=="\" set "CONDA_ROOT=!CONDA_ROOT:~0,-1!"
+    if not exist "!CONDA_ROOT!\condabin\conda.bat" if not exist "!CONDA_ROOT!\Scripts\conda.exe" (
+        echo   [ERROR] conda.bat / conda.exe not found at "!CONDA_ROOT!"
+        goto :prompt_conda
+    )
+    echo !CONDA_ROOT!>"%CONDA_PATH_FILE%"
+    echo   Path saved.
 )
-:: Strip quotes & trailing backslash
-set "CONDA_ROOT=!CONDA_ROOT:"=!"
-if "!CONDA_ROOT:~-1!"=="\" set "CONDA_ROOT=!CONDA_ROOT:~0,-1!"
 
-if not exist "!CONDA_ROOT!\condabin\conda.bat" if not exist "!CONDA_ROOT!\Scripts\conda.exe" (
-    echo   [ERROR] conda.bat / conda.exe not found at "!CONDA_ROOT!"
-    goto :prompt_conda
-)
-
-:: Save for next time
-echo !CONDA_ROOT!>"%CONDA_PATH_FILE%"
-echo   Path saved.
-
-:step0_done
-echo.
 set "CONDA_CMD="
 if exist "!CONDA_ROOT!\condabin\conda.bat" set "CONDA_CMD=!CONDA_ROOT!\condabin\conda.bat"
 if not defined CONDA_CMD if exist "!CONDA_ROOT!\Scripts\conda.exe" set "CONDA_CMD=!CONDA_ROOT!\Scripts\conda.exe"
 
-:: ============================================================
-::  Activate environment
-:: ============================================================
+REM ============================================================
+REM  Activate environment
+REM ============================================================
 call "%CONDA_CMD%" activate PaddleOCR-Server 2>nul
 if errorlevel 1 (
     echo   [INFO] PaddleOCR-Server not found, trying base...
@@ -101,9 +99,9 @@ if errorlevel 1 (
     )
 )
 
-:: ============================================================
-::  Verify Python
-:: ============================================================
+REM ============================================================
+REM  Verify Python
+REM ============================================================
 python --version >nul 2>&1
 if errorlevel 1 (
     echo   [ERROR] Python not found in active environment
@@ -115,9 +113,8 @@ python --version
 
 cd /d "%~dp0backend"
 echo   [OK] Working dir: %CD%
-echo   [OK] Dependencies OK
 echo.
-echo   Starting backend at http://localhost:8000
+echo   Starting backend at http://localhost:8080
 echo   Press Ctrl+C to stop
 echo ========================================
 

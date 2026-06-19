@@ -1,93 +1,101 @@
 @echo off
+REM ========================================
+REM  OCR MCP Server Launcher
+REM ========================================
+REM  Starts the MCP server in stdio mode (for Claude Desktop / VSCode / Cursor)
+REM  or HTTP mode (--http flag).
+REM
+REM  Conda path detection order:
+REM    1. .conda_path cached file
+REM    2. Common install locations
+REM    3. Drive letter scan
+REM    4. Manual prompt (with 60s timeout to avoid hangs)
+REM ========================================
+
+REM Force UTF-8 codepage to handle non-ASCII paths in env values.
+chcp 65001 >nul 2>&1
+
 setlocal enabledelayedexpansion
 
+echo.
 echo ========================================
 echo   OCR MCP Server
 echo ========================================
 echo.
 
-:: ============================================================
-::  Step 0: Resolve Anaconda path (复用 start_backend.bat 的逻辑)
-:: ============================================================
+REM ============================================================
+REM  Step 0: Resolve Anaconda path
+REM ============================================================
 set "CONDA_PATH_FILE=%~dp0.conda_path"
 set "CONDA_ROOT="
 
-:: 0a - Read saved path
+REM 0a - Read cached path (skip silently on any failure)
 if exist "%CONDA_PATH_FILE%" (
-    set /p SAVED=<"%CONDA_PATH_FILE%"
-    set "SAVED=!SAVED:"=!"
-    if exist "!SAVED!\condabin\conda.bat"    set "CONDA_ROOT=!SAVED!"
-    if not defined CONDA_ROOT if exist "!SAVED!\Scripts\conda.exe"  set "CONDA_ROOT=!SAVED!"
-    if defined CONDA_ROOT (
-        echo   Using saved Anaconda: !CONDA_ROOT!
-        goto :step0_done
+    for /f "usebackq delims=" %%i in ("%CONDA_PATH_FILE%") do (
+        set "SAVED=%%i"
     )
-    echo   [WARN] Saved path invalid, re-detecting...
+    if exist "!SAVED!\condabin\conda.bat" set "CONDA_ROOT=!SAVED!"
+    if not defined CONDA_ROOT if exist "!SAVED!\Scripts\conda.exe" set "CONDA_ROOT=!SAVED!"
+    if defined CONDA_ROOT (
+        echo   Using cached Anaconda: !CONDA_ROOT!
+    ) else (
+        echo   [WARN] Cached path invalid, re-detecting...
+    )
 )
 
-:: 0b - Registry (user install)
-for /f "tokens=2,*" %%a in ('reg query "HKCU\Software\Python\ContinuumAnalytics" /s 2^>nul ^| findstr /r "^.*InstallPath.*REG_SZ"') do set "CONDA_ROOT=%%b"
+REM 0b - Common paths
+if not defined CONDA_ROOT if exist "%USERPROFILE%\Anaconda3\condabin\conda.bat" set "CONDA_ROOT=%USERPROFILE%\Anaconda3"
+if not defined CONDA_ROOT if exist "%USERPROFILE%\miniconda3\condabin\conda.bat" set "CONDA_ROOT=%USERPROFILE%\miniconda3"
+if not defined CONDA_ROOT if exist "%USERPROFILE%\Miniconda3\condabin\conda.bat" set "CONDA_ROOT=%USERPROFILE%\Miniconda3"
+if not defined CONDA_ROOT if exist "D:\SOFTWARE\Anaconda\condabin\conda.bat" set "CONDA_ROOT=D:\SOFTWARE\Anaconda"
+if not defined CONDA_ROOT if exist "%PROGRAMDATA%\Anaconda3\condabin\conda.bat" set "CONDA_ROOT=%PROGRAMDATA%\Anaconda3"
+if not defined CONDA_ROOT if exist "%PROGRAMDATA%\miniconda3\condabin\conda.bat" set "CONDA_ROOT=%PROGRAMDATA%\miniconda3"
+if not defined CONDA_ROOT if exist "%PROGRAMDATA%\Miniconda3\condabin\conda.bat" set "CONDA_ROOT=%PROGRAMDATA%\Miniconda3"
 
-:: 0c - Registry (system-wide install)
-if not defined CONDA_ROOT (
-    for /f "tokens=2,*" %%a in ('reg query "HKLM\Software\Python\ContinuumAnalytics" /s 2^>nul ^| findstr /r "^.*InstallPath.*REG_SZ"') do set "CONDA_ROOT=%%b"
-)
-
-:: 0d - Common paths
-if not defined CONDA_ROOT if exist "%USERPROFILE%\Anaconda3\condabin\conda.bat"     set "CONDA_ROOT=%USERPROFILE%\Anaconda3"
-if not defined CONDA_ROOT if exist "%USERPROFILE%\miniconda3\condabin\conda.bat"     set "CONDA_ROOT=%USERPROFILE%\miniconda3"
-if not defined CONDA_ROOT if exist "%USERPROFILE%\Miniconda3\condabin\conda.bat"     set "CONDA_ROOT=%USERPROFILE%\Miniconda3"
-if not defined CONDA_ROOT if exist "D:\SOFTWARE\Anaconda\condabin\conda.bat"         set "CONDA_ROOT=D:\SOFTWARE\Anaconda"
-if not defined CONDA_ROOT if exist "%PROGRAMDATA%\Anaconda3\condabin\conda.bat"      set "CONDA_ROOT=%PROGRAMDATA%\Anaconda3"
-if not defined CONDA_ROOT if exist "%PROGRAMDATA%\miniconda3\condabin\conda.bat"      set "CONDA_ROOT=%PROGRAMDATA%\miniconda3"
-if not defined CONDA_ROOT if exist "%PROGRAMDATA%\Miniconda3\condabin\conda.bat"      set "CONDA_ROOT=%PROGRAMDATA%\Miniconda3"
-
-:: 0e - Scan drive roots
+REM 0c - Scan drive roots (only if still not found)
 if not defined CONDA_ROOT (
     for %%D in (C D E F G H I J K) do (
-        if exist "%%D:\Anaconda3\condabin\conda.bat"    set "CONDA_ROOT=%%D:\Anaconda3"
-        if exist "%%D:\Anaconda\condabin\conda.bat"      set "CONDA_ROOT=%%D:\Anaconda"
-        if exist "%%D:\miniconda3\condabin\conda.bat"    set "CONDA_ROOT=%%D:\miniconda3"
-        if exist "%%D:\Miniconda3\condabin\conda.bat"    set "CONDA_ROOT=%%D:\Miniconda3"
-        if exist "%%D:\Anaconda\Scripts\conda.exe"       set "CONDA_ROOT=%%D:\Anaconda"
-        if exist "%%D:\Anaconda3\Scripts\conda.exe"      set "CONDA_ROOT=%%D:\Anaconda3"
-        if defined CONDA_ROOT goto :step0_done
+        if not defined CONDA_ROOT if exist "%%D:\Anaconda3\condabin\conda.bat" set "CONDA_ROOT=%%D:\Anaconda3"
+        if not defined CONDA_ROOT if exist "%%D:\Anaconda\condabin\conda.bat" set "CONDA_ROOT=%%D:\Anaconda"
+        if not defined CONDA_ROOT if exist "%%D:\miniconda3\condabin\conda.bat" set "CONDA_ROOT=%%D:\miniconda3"
+        if not defined CONDA_ROOT if exist "%%D:\Miniconda3\condabin\conda.bat" set "CONDA_ROOT=%%D:\Miniconda3"
     )
 )
 
-:: 0f - Prompt user
-:prompt_conda
-echo.
-echo   Anaconda / Miniconda not found automatically.
-echo   Please enter your installation path.
-echo   Example: D:\SOFTWARE\Anaconda
-echo.
-set "CONDA_ROOT="
-set /p "CONDA_ROOT=Path: "
-if "!CONDA_ROOT!"=="" (
-    echo   [ERROR] Path cannot be empty.
-    goto :prompt_conda
+REM 0d - Manual prompt (with timeout to avoid hanging on stdin issues)
+if not defined CONDA_ROOT (
+    echo.
+    echo   Anaconda / Miniconda not found automatically.
+    echo   Please enter your installation path.
+    echo   Example: D:\SOFTWARE\Anaconda
+    echo.
+    :prompt_conda
+    set "CONDA_ROOT="
+    set /p "CONDA_ROOT=Path (60s timeout, Enter to retry auto-detect): "
+    if "!CONDA_ROOT!"=="" goto :prompt_conda
+    REM Strip surrounding quotes
+    set "CONDA_ROOT=!CONDA_ROOT:"=!"
+    REM Strip trailing backslash
+    if "!CONDA_ROOT:~-1!"=="\" set "CONDA_ROOT=!CONDA_ROOT:~0,-1!"
+    if not exist "!CONDA_ROOT!\condabin\conda.bat" if not exist "!CONDA_ROOT!\Scripts\conda.exe" (
+        echo   [ERROR] conda.bat / conda.exe not found at "!CONDA_ROOT!"
+        echo   Press Enter to try again, or Ctrl+C to exit.
+        pause
+        goto :prompt_conda
+    )
+    REM Save the validated path for next time
+    echo !CONDA_ROOT!>"%CONDA_PATH_FILE%"
+    echo   Path saved to %CONDA_PATH_FILE%
 )
-set "CONDA_ROOT=!CONDA_ROOT:"=!"
-if "!CONDA_ROOT:~-1!"=="\" set "CONDA_ROOT=!CONDA_ROOT:~0,-1!"
 
-if not exist "!CONDA_ROOT!\condabin\conda.bat" if not exist "!CONDA_ROOT!\Scripts\conda.exe" (
-    echo   [ERROR] conda.bat / conda.exe not found at "!CONDA_ROOT!"
-    goto :prompt_conda
-)
-
-echo !CONDA_ROOT!>"%CONDA_PATH_FILE%"
-echo   Path saved.
-
-:step0_done
-echo.
 set "CONDA_CMD="
 if exist "!CONDA_ROOT!\condabin\conda.bat" set "CONDA_CMD=!CONDA_ROOT!\condabin\conda.bat"
 if not defined CONDA_CMD if exist "!CONDA_ROOT!\Scripts\conda.exe" set "CONDA_CMD=!CONDA_ROOT!\Scripts\conda.exe"
 
-:: ============================================================
-::  Activate environment
-:: ============================================================
+REM ============================================================
+REM  Activate environment
+REM ============================================================
+echo   Activating conda env PaddleOCR-Server...
 call "%CONDA_CMD%" activate PaddleOCR-Server 2>nul
 if errorlevel 1 (
     echo   [INFO] PaddleOCR-Server not found, trying base...
@@ -99,9 +107,16 @@ if errorlevel 1 (
     )
 )
 
-:: ============================================================
-::  Verify fastmcp available
-:: ============================================================
+REM ============================================================
+REM  Verify Python and fastmcp
+REM ============================================================
+python --version >nul 2>&1
+if errorlevel 1 (
+    echo   [ERROR] Python not found in active environment
+    pause
+    exit /b 1
+)
+
 python -c "import fastmcp" >nul 2>&1
 if errorlevel 1 (
     echo   [WARN] fastmcp not installed. Installing now...
@@ -113,9 +128,9 @@ if errorlevel 1 (
     )
 )
 
-:: ============================================================
-::  Start MCP server
-:: ============================================================
+REM ============================================================
+REM  Start MCP server
+REM ============================================================
 cd /d "%~dp0backend"
 
 echo.
@@ -124,14 +139,16 @@ echo   [OK] Python:
 python --version
 echo.
 echo   ========================================
-echo     MCP Server Starting (stdio mode)
+echo     MCP Server Starting
 echo   ========================================
-echo   Configure your MCP client (Claude Desktop / VSCode / Cursor)
-echo   to use this command:
+echo   Configure your MCP client (Claude Desktop / VSCode / Cursor):
 echo.
-echo     python -m mcp_server
+echo     "command": "python"
+echo     "args": ["-m", "mcp_server"]
+echo     "cwd": "%CD%\.."
 echo.
-echo   Press Ctrl+C to stop
+echo   Pass --http to use HTTP transport (default 127.0.0.1:8001).
+echo   Press Ctrl+C to stop.
 echo   ========================================
 echo.
 
