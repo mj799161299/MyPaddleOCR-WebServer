@@ -27,7 +27,7 @@ if _BACKEND_DIR not in sys.path:
     sys.path.insert(0, _BACKEND_DIR)
 
 from config import settings  # noqa: E402
-from database import Base, SessionLocal, init_db  # noqa: E402
+from database import Base, SessionLocal, get_journal_mode, init_db  # noqa: E402
 from models.user import User  # noqa: E402
 # 导入所有模型以确保 SQLAlchemy metadata 注册完整（外键依赖）
 import models.task  # noqa: E402, F401
@@ -52,6 +52,7 @@ def _ensure_mcp_user() -> int:
     """
     # MCP 进程独立运行，需先初始化数据库（创建表/运行迁移）
     init_db()
+    logger.info("SQLite journal_mode: %s (concurrent-safe)", get_journal_mode())
 
     username = settings.MCP_USERNAME or "mcp_service"
     db = SessionLocal()

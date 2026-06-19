@@ -322,6 +322,29 @@ pip install pypdfium2
 ### 5. 公式不渲染
 确保 KaTeX CDN 可访问（需网络），或下载到本地 `frontend/public/` 目录并修改 `index.html` 引用路径。
 
+### 6. SQLite 并发写失败
+启动时已自动启用 **SQLite WAL 模式 + 30 秒 busy_timeout**，跨进程并发读写无需担心。启动日志应显示：
+
+```
+DB mode:     SQLite wal (concurrent-safe)
+```
+
+如确认出现 `database is locked`，运行验证脚本（需 30 秒）：
+
+```bash
+cd backend
+python tests/test_concurrent_db.py
+```
+
+预期输出 `[PASS] No database lock errors. WAL mode is working correctly.`
+
+手动检查当前 journal_mode：
+
+```python
+python -c "from database import init_db, get_journal_mode; init_db(); print(get_journal_mode())"
+# 期望输出: wal
+```
+
 ## MCP 服务器（Model Context Protocol）
 
 本项目内置本地 MCP 服务器，让 Claude Desktop / VSCode / Cursor 等 MCP 客户端能直接调用 OCR 识别和多格式导出能力。LLM 可在对话中触发"识别图片 → 转换格式 → 保存"等完整工作流。

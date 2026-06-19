@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from config import settings
-from database import init_db, SessionLocal
+from database import init_db, SessionLocal, get_journal_mode
 from middleware import SecurityHeadersMiddleware, RateLimitMiddleware
 from routers import auth, upload, ocr, export, admin, invitation_codes
 from models.user import User
@@ -73,6 +73,7 @@ async def startup():
     print(f"Upload dir:  {settings.UPLOAD_DIR}")
     print(f"Export dir:  {settings.EXPORT_DIR}")
     print(f"OCR server:  {settings.OCR_SERVER_URL}")
+    print(f"DB mode:     SQLite {get_journal_mode()} (concurrent-safe)")
     print(f"Rate limit:  {'enabled' if settings.RATE_LIMIT_ENABLED else 'disabled'}")
     print(f"CORS origins: {settings.CORS_ORIGINS}")
     print(f"Trusted hosts: {settings.TRUSTED_HOSTS}")
