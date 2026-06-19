@@ -50,6 +50,14 @@ class Settings(BaseSettings):
     # OCR服务配置
     OCR_SERVER_URL: str = "http://127.0.0.1:7950/v1"
 
+    # MCP (Model Context Protocol) 服务器配置
+    MCP_ENABLED: bool = True
+    MCP_USERNAME: str = "mcp_service"
+    MCP_PASSWORD: str = ""  # 留空时启动时自动生成（启动日志中打印一次）
+    MCP_HTTP_HOST: str = "127.0.0.1"  # HTTP 模式监听地址（仅 --http 时生效）
+    MCP_HTTP_PORT: int = 8001
+    MCP_RECOGNIZE_TIMEOUT: int = 300  # 单个文件识别最长等待秒数
+
     class Config:
         env_file = ".env"
 

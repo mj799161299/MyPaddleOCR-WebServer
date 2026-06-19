@@ -17,6 +17,14 @@ pydantic-settings==2.1.0
 websockets==12.0
 pypdfium2>=4
 
+# MCP (Model Context Protocol) server — 让 Claude Desktop / VSCode / Cursor 等客户端
+# 直接调用 OCR 识别和多格式导出能力
+fastmcp>=2.0
+
 # ---- 系统依赖（非 Python 包，需单独安装） ----
 # pandoc >= 3.0  (Word .docx 导出)
 #   安装: https://pandoc.org/installing.html
+# ---- MCP 客户端配置 ----
+# Claude Desktop: 编辑 claude_desktop_config.json 配置 stdio 传输
+# VSCode / Cursor: 配置 stdio 或 HTTP 传输
+# 详见 README.md "MCP 服务器" 章节

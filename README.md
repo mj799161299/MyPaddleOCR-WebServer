@@ -79,6 +79,14 @@ OCR扫描工具服务器/
 │   │   └── pdf_service.py      # PDF 页面渲染服务
 │   ├── utils/                  # 工具函数
 │   │   └── security.py         # JWT 认证、密码哈希、权限依赖
+│   ├── mcp_tools/              # MCP 服务器工具模块（被 mcp_server.py 加载）
+│   │   ├── _helpers.py         # 共享辅助：service user、文件复制等
+│   │   ├── export_pipeline.py  # 复用 ExportService 的清洗/导出管道
+│   │   ├── tools_status.py     # ocr_status / get_result / list_* 工具
+│   │   ├── tools_ocr.py        # recognize_file / recognize_bytes / retry_result
+│   │   └── tools_export.py     # export_markdown/html/json/word/zip
+│   ├── mcp_server.py           # MCP 服务器入口（python -m mcp_server）
+│   ├── assets/                 # 静态资源（pandoc reference.docx 等）
 │   ├── uploads/                # 上传文件存储
 │   └── exports/                # 导出文件存储
 │
@@ -105,6 +113,8 @@ OCR扫描工具服务器/
 ├── start_backend.bat           # 启动后端脚本
 ├── start_frontend.bat          # 启动前端脚本
 ├── start_all.bat               # 一键启动脚本
+├── start_mcp.bat               # 启动 MCP 服务器脚本（stdio/HTTP）
+├── start_mcp.sh                # Linux/Mac 启动 MCP 服务器
 └── README.md
 ```
 
@@ -311,6 +321,126 @@ pip install pypdfium2
 
 ### 5. 公式不渲染
 确保 KaTeX CDN 可访问（需网络），或下载到本地 `frontend/public/` 目录并修改 `index.html` 引用路径。
+
+## MCP 服务器（Model Context Protocol）
+
+本项目内置本地 MCP 服务器，让 Claude Desktop / VSCode / Cursor 等 MCP 客户端能直接调用 OCR 识别和多格式导出能力。LLM 可在对话中触发"识别图片 → 转换格式 → 保存"等完整工作流。
+
+### 启动
+
+`start_mcp.bat`（Windows）会自动激活 Anaconda 环境并启动 stdio 模式的 MCP 服务器：
+
+```bat
+start_mcp.bat
+```
+
+也可以直接运行：
+
+```bash
+cd backend
+python -m mcp_server            # stdio 模式（默认，Claude Desktop / VSCode / Cursor 用）
+python -m mcp_server --http     # HTTP 模式（远程/多客户端用，监听 127.0.0.1:8001）
+python -m mcp_server --verbose  # 调试模式
+```
+
+首次启动会自动创建 `mcp_service` 用户（密码随机生成并打印到日志），后续可在 `backend/.env` 中通过 `MCP_PASSWORD` 固化：
+
+```env
+# MCP (Model Context Protocol) server
+MCP_USERNAME=mcp_service
+MCP_PASSWORD=                # 留空时启动时自动生成
+MCP_HTTP_HOST=127.0.0.1
+MCP_HTTP_PORT=8001
+```
+
+### 客户端配置
+
+#### Claude Desktop
+
+编辑 `claude_desktop_config.json`（macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`，Windows: `%APPDATA%\Claude\claude_desktop_config.json`）：
+
+```json
+{
+  "mcpServers": {
+    "ocr-web": {
+      "command": "python",
+      "args": ["-m", "mcp_server"],
+      "cwd": "<项目根>/backend"
+    }
+  }
+}
+```
+
+#### VSCode Copilot Chat
+
+编辑 `.vscode/settings.json`：
+
+```json
+{
+  "mcp.servers": {
+    "ocr-web": {
+      "command": "python",
+      "args": ["-m", "mcp_server"],
+      "cwd": "<项目根>/backend"
+    }
+  }
+}
+```
+
+#### Cursor
+
+`Settings → MCP → Add new MCP server`，名称 `ocr-web`，命令 `python -m mcp_server`，cwd 设为项目 `backend` 目录。
+
+#### HTTP 模式（远程访问）
+
+```bash
+python -m mcp_server --http --host 127.0.0.1 --port 8001
+```
+
+远端客户端配置：
+
+```json
+{
+  "mcpServers": {
+    "ocr-web": {
+      "url": "http://<服务器IP>:8001/mcp"
+    }
+  }
+}
+```
+
+### 工具列表（12 个）
+
+| 工具 | 类别 | 说明 |
+|------|------|------|
+| `ocr_status` | 状态 | 检查 llama-cpp-server 是否在线 |
+| `get_result` | 读取 | 获取单条 OCR 完整结果（markdown + json） |
+| `list_recent_results` | 读取 | 列出最近识别结果（默认 20 条） |
+| `list_recent_tasks` | 读取 | 列出最近 OCR 任务（默认 10 条） |
+| `recognize_file` | 识别 | 对本地文件路径执行 OCR（图片或 PDF） |
+| `recognize_bytes` | 识别 | 对 base64 编码的字节执行 OCR（适合无文件系统的客户端） |
+| `retry_result` | 识别 | 重新执行失败的 OCR |
+| `export_markdown` | 导出 | 导出为 `.md` |
+| `export_html` | 导出 | 导出为 `.html`（带 KaTeX CDN） |
+| `export_json` | 导出 | 导出为 `.json`（含结构化数据） |
+| `export_word` | 导出 | 导出为 `.docx`（通过 pandoc） |
+| `export_zip` | 导出 | 多结果合并打包 ZIP |
+
+### 工作流示例
+
+**典型对话场景**：让 LLM 识别一张电路图并导出为 Word：
+
+1. 用户："识别图片 `D:/test/circuit.png` 并保存为 Word"
+2. LLM：先调用 `ocr_status` 确认服务在线 → `recognize_file(file_path="D:/test/circuit.png")` → 拿到 `result_id` → `export_word(result_ids=[123], save_path="D:/test/circuit.docx")`
+3. LLM：告知用户文件已保存
+
+### 安全说明
+
+- MCP 服务器以**专用服务账号**（`mcp_service`）运行，`role="user"`，无管理员权限
+- 所有工具调用都限制在该用户的数据范围内
+- stdio 模式：MCP 客户端与服务器同机运行，无网络暴露
+- HTTP 模式：默认绑定 `127.0.0.1`，**不**对外暴露
+- 文件路径由 MCP 客户端决定；MCP 客户端通常有自身的路径沙箱机制
 
 ## 许可证
 
