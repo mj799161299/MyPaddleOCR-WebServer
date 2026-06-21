@@ -1,25 +1,30 @@
 --extra-index-url https://www.paddlepaddle.org.cn/packages/stable/cu129/
 --trusted-host paddlepaddle.org.cn
 
-fastapi==0.109.0
-uvicorn[standard]==0.27.0
-sqlalchemy==2.0.25
-python-jose[cryptography]==3.3.0
-bcrypt>=4.0.0
-python-multipart==0.0.6
-aiofiles==23.2.1
+fastapi>=0.115,<0.117
+uvicorn[standard]>=0.27
+sqlalchemy>=2.0
+python-jose[cryptography]>=3.3
+bcrypt>=4.0
+python-multipart>=0.0.6
+aiofiles>=23.2
+
+# PaddlePaddle ecosystem (GPU)
 paddlepaddle-gpu==3.3.1
-paddleocr[doc-parser]
+paddleocr[doc-parser]>=3.0
+
 requests>=2.31
 Pillow>=10.0
-pydantic==2.5.3
-pydantic-settings==2.1.0
-websockets==12.0
 pypdfium2>=4
+
+# pydantic 生态必须放宽：fastmcp>=3.0 强制要求 pydantic>=2.11.7 / websockets>=15.0.1 / fastapi>=0.115.12
+pydantic>=2.11,<3
+pydantic-settings>=2.6
+websockets>=15
 
 # MCP (Model Context Protocol) server — 让 Claude Desktop / VSCode / Cursor 等客户端
 # 直接调用 OCR 识别和多格式导出能力
-fastmcp>=2.0
+fastmcp>=3.0
 
 # ---- 系统依赖（非 Python 包，需单独安装） ----
 # pandoc >= 3.0  (Word .docx 导出)

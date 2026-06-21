@@ -39,8 +39,8 @@ if not defined CONDA_ROOT if exist "%USERPROFILE%\miniconda3\condabin\conda.bat"
 if not defined CONDA_ROOT if exist "%USERPROFILE%\Miniconda3\condabin\conda.bat"     set "CONDA_ROOT=%USERPROFILE%\Miniconda3"
 if not defined CONDA_ROOT if exist "D:\SOFTWARE\Anaconda\condabin\conda.bat"         set "CONDA_ROOT=D:\SOFTWARE\Anaconda"
 if not defined CONDA_ROOT if exist "%PROGRAMDATA%\Anaconda3\condabin\conda.bat"      set "CONDA_ROOT=%PROGRAMDATA%\Anaconda3"
-if not defined CONDA_ROOT if exist "%PROGRAMDATA%\miniconda3\condabin\conda.bat"      set "CONDA_ROOT=%PROGRAMDATA%\miniconda3"
-if not defined CONDA_ROOT if exist "%PROGRAMDATA%\Miniconda3\condabin\conda.bat"      set "CONDA_ROOT=%PROGRAMDATA%\Miniconda3"
+if not defined CONDA_ROOT if exist "%PROGRAMDATA%\miniconda3\condabin\conda.bat"     set "CONDA_ROOT=%PROGRAMDATA%\miniconda3"
+if not defined CONDA_ROOT if exist "%PROGRAMDATA%\Miniconda3\condabin\conda.bat"     set "CONDA_ROOT=%PROGRAMDATA%\Miniconda3"
 
 :: 0e - Scan drive roots
 if not defined CONDA_ROOT (
@@ -139,6 +139,18 @@ if %errorlevel% neq 0 (
     echo   [ERROR] Failed to install Node.js dependencies
     pause
     exit /b 1
+)
+
+:: Audit already installed packages for known vulnerabilities.
+:: Non-fatal: WARN only, does not block setup.
+echo.
+echo   [audit] Scanning for known vulnerabilities (npm audit)...
+echo.
+call npm audit
+if %errorlevel% neq 0 (
+    echo.
+    echo   [WARN] npm audit reported issues. See above for details.
+    echo          To auto-patch non-breaking fixes:  cd frontend ^&^& npm audit fix
 )
 
 cd /d "%~dp0"

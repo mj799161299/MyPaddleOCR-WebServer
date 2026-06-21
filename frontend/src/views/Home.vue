@@ -8,6 +8,7 @@
       </div>
       <div class="header-right">
         <van-button size="small" icon="clock-o" plain @click="goHistory">历史记录</van-button>
+        <van-button size="small" icon="key-o" plain @click="goApiKeys">API keys</van-button>
         <van-button
           v-if="userStore.isAdmin"
           size="small"
@@ -356,13 +357,16 @@ const hasCompletedFiles = computed(() => {
 })
 
 const userMenuActions = computed(() => [
+  { text: 'API keys', icon: 'key-o' },
   { text: '修改密码', icon: 'edit' }
 ])
 
 // ===== 用户菜单 =====
 function onUserMenuSelect(action) {
   showUserMenu.value = false
-  if (action.text === '修改密码') {
+  if (action.text === 'API keys') {
+    router.push('/api-keys')
+  } else if (action.text === '修改密码') {
     pwdOld.value = ''
     pwdNew.value = ''
     showPasswordDialog.value = true
@@ -918,6 +922,11 @@ function goHistory() {
 // 跳转到管理后台（仅管理员可见入口）
 function goAdmin() {
   router.push('/admin')
+}
+
+// 跳转到 API keys 管理页
+function goApiKeys() {
+  router.push('/api-keys')
 }
 
 // 退出登录：清除用户状态并重定向到登录页

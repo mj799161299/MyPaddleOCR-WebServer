@@ -65,6 +65,7 @@ def register_export_tools(mcp):
             "save_path 可选：提供则写入该路径，不提供则写入默认目录（exports/mcp/）。"
             "返回 {file_path, size_bytes, format}。"
         ),
+        tags={"write"},
     )
     def export_markdown(
         result_ids: list[int],
@@ -89,6 +90,7 @@ def register_export_tools(mcp):
             "将 OCR 结果导出为 HTML 文件（带 KaTeX CDN 数学公式渲染）。"
             "参数同 export_markdown。"
         ),
+        tags={"write"},
     )
     def export_html(
         result_ids: list[int],
@@ -113,6 +115,7 @@ def register_export_tools(mcp):
             "将 OCR 结果导出为 JSON 文件（含 markdown_text 和结构化 json_data）。"
             "参数同 export_markdown。注意 JSON 格式不支持 original 选项（始终为原始数据）。"
         ),
+        tags={"write"},
     )
     def export_json(
         result_ids: list[int],
@@ -157,6 +160,7 @@ def register_export_tools(mcp):
             "需要系统已安装 pandoc（PATH 中可执行 pandoc 命令）。"
             "参数同 export_markdown。"
         ),
+        tags={"write"},
     )
     def export_word(
         result_ids: list[int],
@@ -187,6 +191,7 @@ def register_export_tools(mcp):
             "format 可选: markdown / html / json / word。"
             "参数同 export_markdown。"
         ),
+        tags={"write"},
     )
     def export_zip(
         result_ids: list[int],

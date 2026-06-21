@@ -113,8 +113,14 @@ python --version
 
 cd /d "%~dp0backend"
 echo   [OK] Working dir: %CD%
+
+REM 从 .env 动态读取 PORT（避免与 vite.config.js 代理目标不一致）
+set "BACKEND_PORT=8080"
+for /f "usebackq tokens=1,2 delims==" %%P in (".env") do (
+    if /i "%%P"=="PORT" set "BACKEND_PORT=%%Q"
+)
 echo.
-echo   Starting backend at http://localhost:8080
+echo   Starting backend at http://localhost:%BACKEND_PORT%
 echo   Press Ctrl+C to stop
 echo ========================================
 

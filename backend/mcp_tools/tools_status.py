@@ -23,6 +23,7 @@ def register_status_tools(mcp):
             "调用 OCR 识别前应先调用此工具确认服务可用。"
             "返回 status: online | offline | error。"
         ),
+        tags={"read"},
     )
     def ocr_status() -> dict:
         return OCRService.check_server()
@@ -34,6 +35,7 @@ def register_status_tools(mcp):
             "仅返回属于 MCP service user 的结果。"
             "若 result_id 不存在或不属于当前用户，返回错误。"
         ),
+        tags={"read"},
     )
     def get_result(result_id: int) -> dict:
         from database import SessionLocal
@@ -66,6 +68,7 @@ def register_status_tools(mcp):
             "可选 status_filter 过滤状态（completed / failed / processing）。"
             "返回的结果是摘要信息（不含 markdown_text），用 get_result 获取完整内容。"
         ),
+        tags={"read"},
     )
     def list_recent_results(
         limit: int = 20,
@@ -106,6 +109,7 @@ def register_status_tools(mcp):
             "列出最近 OCR 任务（默认 10 条）。"
             "每个任务包含进度信息（total_images, processed_images）。"
         ),
+        tags={"read"},
     )
     def list_recent_tasks(limit: int = 10) -> dict:
         from sqlalchemy import desc

@@ -1,6 +1,7 @@
 import os
 os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
 import shutil
+import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,10 +11,26 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from config import settings
 from database import init_db, SessionLocal, get_journal_mode
 from middleware import SecurityHeadersMiddleware, RateLimitMiddleware
-from routers import auth, upload, ocr, export, admin, invitation_codes
+from routers import auth, upload, ocr, export, admin, invitation_codes, api_keys
 from models.user import User
 from models.invitation_code import InvitationCode
 from utils.security import get_password_hash
+
+# ---- uvicorn 噪声过滤 ----
+# 当 backend 监听 0.0.0.0 时，LAN 上的端口扫描器 / 健康检查器 / Vite HMR 预热等
+# 会发送裸 TCP 字节或不完整 HTTP，uvicorn 反复打印：
+#     WARNING:  Invalid HTTP request received.
+# 这是 uvicorn 协议层对无法解析的字节的固定 log，连接会被正常关闭，业务不受影响。
+# 在 __main__ 块里通过自定义 log_config 字典引用本类（dictConfig 的 () 工厂）
+# 把 filter 持久挂到 uvicorn / uvicorn.error / uvicorn.access 三个 logger。
+# 真正的 HTTP 错误仍会通过 uvicorn.error 上报（INFO 级别以上不过滤）。
+class _DropInvalidHttpWarning(logging.Filter):
+    """过滤 uvicorn 的 "Invalid HTTP request received." WARNING。"""
+
+    _NEEDLE = "Invalid HTTP request received"
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return self._NEEDLE not in record.getMessage()
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -57,6 +74,7 @@ app.include_router(ocr.router)
 app.include_router(export.router)
 app.include_router(admin.router)
 app.include_router(invitation_codes.router)
+app.include_router(api_keys.router)
 
 
 # ---- 生命周期事件 ----
@@ -212,10 +230,68 @@ if __name__ == "__main__":
         if settings.SSL_KEYFILE_PASSWORD:
             kwargs["ssl_keyfile_password"] = settings.SSL_KEYFILE_PASSWORD
 
+    # uvicorn.run() 默认会装它自己的 LOGGING_CONFIG，覆盖模块顶部挂的 filter。
+    # 当 SUPPRESS_INVALID_HTTP_WARNINGS=True 时，传一份自定义 log_config，
+    # 用 dictConfig 的 () 工厂引用本模块的 _DropInvalidHttpWarning 类，
+    # 这样 filter 会被持久挂到 uvicorn / uvicorn.error / uvicorn.access 三个 logger。
+    log_config = None
+    if settings.SUPPRESS_INVALID_HTTP_WARNINGS:
+        log_config = {
+            "version": 1,
+            "disable_existing_loggers": False,
+            "filters": {
+                "drop_invalid_http": {
+                    "()": "main._DropInvalidHttpWarning",
+                },
+            },
+            "formatters": {
+                "default": {
+                    "()": "uvicorn.logging.DefaultFormatter",
+                    "fmt": "%(levelprefix)s %(message)s",
+                    "use_colors": None,
+                },
+                "access": {
+                    "()": "uvicorn.logging.AccessFormatter",
+                    "fmt": '%(levelprefix)s %(client_addr)s - "%(request_line)s" %(status_code)s',
+                },
+            },
+            "handlers": {
+                "default": {
+                    "formatter": "default",
+                    "class": "logging.StreamHandler",
+                    "stream": "ext://sys.stderr",
+                },
+                "access": {
+                    "formatter": "access",
+                    "class": "logging.StreamHandler",
+                    "stream": "ext://sys.stdout",
+                },
+            },
+            "loggers": {
+                "uvicorn": {
+                    "handlers": ["default"],
+                    "level": "INFO",
+                    "propagate": False,
+                    "filters": ["drop_invalid_http"],
+                },
+                "uvicorn.error": {
+                    "level": "INFO",
+                    "filters": ["drop_invalid_http"],
+                },
+                "uvicorn.access": {
+                    "handlers": ["access"],
+                    "level": "INFO",
+                    "propagate": False,
+                    "filters": ["drop_invalid_http"],
+                },
+            },
+        }
+
     uvicorn.run(
         "main:app",
         host=settings.HOST,
         port=settings.PORT,
         reload=False,
+        log_config=log_config,
         **kwargs,
     )

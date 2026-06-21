@@ -89,7 +89,7 @@ _MCP_USER_ID_CACHE: Optional[int] = None
 
 
 def _ensure_mcp_user_id() -> int:
-    """确保 MCP service user id 缓存已设置。"""
+    """stdio fallback：返回 mcp_service 共享 user_id。"""
     global _MCP_USER_ID_CACHE
     if _MCP_USER_ID_CACHE is None:
         db = SessionLocal()
@@ -102,12 +102,26 @@ def _ensure_mcp_user_id() -> int:
 
 
 def set_mcp_user_id(user_id: int) -> None:
-    """在 lifespan 启动时设置缓存，供后续工具调用使用。"""
+    """在 lifespan 启动时设置缓存，供 stdio fallback 使用。"""
     global _MCP_USER_ID_CACHE
     _MCP_USER_ID_CACHE = user_id
 
 
 def get_mcp_user_id() -> int:
+    """返回当前 MCP actor 的 user_id。
+
+    - HTTP 模式：API key 拥有者的真实 user_id（per-user 数据隔离）
+    - stdio 模式：fallback 到 mcp_service 共享身份
+
+    实现：HTTP 模式由 utils.api_key_auth.get_actor_user_id() 注入 ContextVar；
+    stdio 模式 ContextVar 始终为 None，走 fallback 路径。
+    """
+    try:
+        from utils.api_key_auth import get_actor_user_id
+        return get_actor_user_id()
+    except ImportError:
+        # 极端情况：utils.api_key_auth 模块未加载（不应发生）
+        return _ensure_mcp_user_id()
     return _ensure_mcp_user_id()
 
 

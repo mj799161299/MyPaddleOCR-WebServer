@@ -37,6 +37,12 @@ const routes = [
     name: 'Admin',
     component: () => import('../views/Admin.vue'),
     meta: { requiresAuth: true, requiresAdmin: true }
+  },
+  {
+    path: '/api-keys',
+    name: 'ApiKeys',
+    component: () => import('../views/ApiKeys.vue'),
+    meta: { requiresAuth: true }
   }
 ]
 

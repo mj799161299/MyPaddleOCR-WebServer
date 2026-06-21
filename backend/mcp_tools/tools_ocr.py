@@ -152,6 +152,7 @@ def register_ocr_tools(mcp):
             "返回结果含 result_id、status、markdown_preview（前 500 字符）和 json_data 摘要。"
             "完整 markdown 用 get_result 获取。"
         ),
+        tags={"write"},
     )
     def recognize_file(
         file_path: str,
@@ -206,6 +207,7 @@ def register_ocr_tools(mcp):
             "filename 须含扩展名以判断类型。"
             "其余行为同 recognize_file。"
         ),
+        tags={"write"},
     )
     def recognize_bytes(
         content_base64: str,
@@ -251,6 +253,7 @@ def register_ocr_tools(mcp):
             "对失败的 OCR 结果重新执行识别。"
             "返回 status: processing（已重新提交）或 failed（仍失败）。"
         ),
+        tags={"write"},
     )
     def retry_result(result_id: int) -> dict:
         from database import SessionLocal

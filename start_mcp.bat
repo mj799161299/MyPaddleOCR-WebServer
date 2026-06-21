@@ -148,6 +148,11 @@ echo     "args": ["-m", "mcp_server"]
 echo     "cwd": "%CD%\.."
 echo.
 echo   Pass --http to use HTTP transport (default 127.0.0.1:8001).
+echo.
+echo   [Tips - password management]
+echo     --print-mcp-password   print the MCP password (if configured in .env)
+echo     --reset-mcp-password   reset the MCP password and write to backend\.env
+echo.
 echo   Press Ctrl+C to stop.
 echo   ========================================
 echo.
