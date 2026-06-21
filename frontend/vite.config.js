@@ -16,11 +16,13 @@ export default defineConfig({
     allowedHosts: ['myocr.mjhome.top', '.mjhome.top'],
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
+        // 端口必须与 backend/.env 的 PORT 一致（默认 8000；config.py 默认是 8080，
+        // 实际生效值由 .env 决定）。保持单一事实源：以后只改 .env 即可。
+        target: 'http://localhost:8000',
         changeOrigin: true
       },
       '/uploads': {
-        target: 'http://localhost:8080',
+        target: 'http://localhost:8000',
         changeOrigin: true
       }
     }
