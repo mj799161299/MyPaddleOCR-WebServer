@@ -12,6 +12,8 @@ class ResultResponse(BaseModel):
     json_data: Any
     status: str
     error_message: Optional[str] = None
+    # 上传时的原始文件名（PDF 渲染后的多页共享同一个原 PDF 名）
+    source_filename: Optional[str] = None
     created_at: datetime
 
     class Config:

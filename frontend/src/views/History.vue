@@ -131,6 +131,7 @@ import { useRouter } from 'vue-router'
 import { showSuccessToast, showFailToast, showDialog } from 'vant'
 import { useOcrStore } from '../stores/ocr'
 import api from '../api'
+import { parseDownloadFilename, downloadBlob } from '../utils/download'
 
 // ===== 路由与Store初始化 =====
 const router = useRouter()           // 页面导航
@@ -242,6 +243,8 @@ async function toggleExpand(taskId) {
 
 // ===== 导出操作 =====
 // 导出当前任务的所有成功结果（过滤掉失败的），以指定格式下载
+// 注意：/api/export/download 只导出传入结果中的第一条，
+//       多页任务必须走合并接口（/api/export/merge），否则只会拿到第一页
 async function exportTask(taskId, format) {
   const data = taskResults.value[taskId]
   if (!data || !data.results || data.results.length === 0) {
@@ -255,7 +258,19 @@ async function exportTask(taskId, format) {
       showFailToast('没有识别成功的结果可导出')
       return
     }
-    await ocrStore.exportResults(ids, format)
+
+    if (ids.length === 1) {
+      await ocrStore.exportResults(ids, format)
+    } else {
+      // 多页任务：合并导出为 ZIP（文件名与上传的 PDF 同名）
+      const extMap = { markdown: 'md', json: 'json', html: 'html', word: 'docx' }
+      const response = await api.post('/api/export/merge', {
+        result_ids: ids,
+        format: format
+      }, { responseType: 'blob' })
+      const filename = parseDownloadFilename(response.headers, `ocr_merged.${extMap[format] || format}.zip`)
+      downloadBlob(response.data, filename)
+    }
     showSuccessToast('导出成功')
   } catch (e) {
     showFailToast('导出失败')

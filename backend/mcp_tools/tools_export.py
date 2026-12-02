@@ -45,7 +45,10 @@ def _build_cleaned_results(db, result_ids: list[int], original: bool) -> tuple[l
     for r in records:
         cleaned.append({
             "id": r.id,
+            "user_id": r.user_id,
+            "image_path": r.image_path,
             "image_name": r.image_name,
+            "source_filename": getattr(r, "source_filename", None),
             "markdown_text": clean_markdown(r.markdown_text or "", original=original),
             "json_data": r.json_data or {},
         })
@@ -140,7 +143,10 @@ def register_export_tools(mcp):
             cleaned = [
                 {
                     "id": r.id,
+                    "user_id": r.user_id,
+                    "image_path": r.image_path,
                     "image_name": r.image_name,
+                    "source_filename": getattr(r, "source_filename", None),
                     "markdown_text": r.markdown_text or "",
                     "json_data": r.json_data or {},
                 }
@@ -187,7 +193,9 @@ def register_export_tools(mcp):
     @mcp.tool(
         name="export_zip",
         description=(
-            "将多个 OCR 结果合并导出为 ZIP 压缩包（{ocr_result.{ext}, imgs/...}）。"
+            "将多个 OCR 结果合并导出为 ZIP 压缩包（{<源文件名>.<ext>, imgs/...}）。"
+            "ZIP 与包内主文件按上传时的原始文件名命名（PDF 用 PDF 名，多张图片以第一张为准）；"
+            "imgs/ 只包含结果 Markdown 实际引用到的图片。"
             "format 可选: markdown / html / json / word。"
             "参数同 export_markdown。"
         ),

@@ -320,8 +320,8 @@ DEBUG=false                          # true 时 FastAPI 返回详细错误堆栈
 | | `GET /api/ocr/results/{id}` | 单个结果 |
 | | `DELETE /api/ocr/tasks/{id}` | 软删除任务 |
 | | `WS /api/ocr/ws/{user_id}` | 实时进度推送 |
-| **导出** | `POST /api/export/download` | 单/多结果导出（md/html/json/word） |
-| | `POST /api/export/merge` | 整合 ZIP |
+| **导出** | `POST /api/export/download` | 单结果导出（md/html/json/word），文件名 = 原文件名，如 `合同 (第1页).md` |
+| | `POST /api/export/merge` | 整合 ZIP，文件名 = 上传的 PDF/图片名（如 `合同.zip`，包内 `合同.md` + `imgs/`）；只打包本次结果引用到的图片 |
 | **API Key** | `POST /api/keys` | 创建（返回完整 key 仅此一次） |
 | | `GET /api/keys` | 列表（admin 看全部） |
 | | `PATCH /api/keys/{id}` | 改名 / 启用禁用 |

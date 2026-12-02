@@ -22,9 +22,9 @@ ALLOWED_EXTENSIONS = ALLOWED_IMAGE_EXTENSIONS | ALLOWED_PDF_EXTENSIONS
 PREVIEW_LENGTH = 500
 
 
-def _render_pdf_pages(file_path: str, output_dir: str) -> list[dict]:
+def _render_pdf_pages(file_path: str, output_dir: str, display_base: str = None) -> list[dict]:
     from services.pdf_service import render_pdf_pages
-    return render_pdf_pages(file_path, output_dir)
+    return render_pdf_pages(file_path, output_dir, display_base=display_base)
 
 
 def _do_recognize(
@@ -48,7 +48,8 @@ def _do_recognize(
         for page in pdf_pages:
             page_name = page["file_name"]
             page_path = page["file_path"]
-            record = create_ocr_result_record(db, page_path, page_name)
+            # source_filename 用原始 PDF 名，保证导出时 ZIP 以原名命名
+            record = create_ocr_result_record(db, page_path, page_name, source_filename=image_name)
             imgs_dir = get_result_imgs_dir(record.id)
             try:
                 ocr_result = ocr_service.recognize(page_path, save_images_dir=imgs_dir)
@@ -77,7 +78,7 @@ def _do_recognize(
                     "json_data": {},
                 })
     else:
-        record = create_ocr_result_record(db, image_path, image_name)
+        record = create_ocr_result_record(db, image_path, image_name, source_filename=image_name)
         imgs_dir = get_result_imgs_dir(record.id)
         try:
             ocr_result = ocr_service.recognize(image_path, save_images_dir=imgs_dir)
@@ -184,7 +185,10 @@ def register_ocr_tools(mcp):
                 os.makedirs(upload_dir, exist_ok=True)
                 pdf_dst = os.path.join(upload_dir, f"{uuid.uuid4().hex}{ext}")
                 shutil.copy2(abs_path, pdf_dst)
-                pdf_pages = _render_pdf_pages(pdf_dst, upload_dir)
+                # 页显示名用原始 PDF 名（去掉扩展名），便于识别与导出
+                pdf_pages = _render_pdf_pages(
+                    pdf_dst, upload_dir, display_base=os.path.splitext(image_name)[0]
+                )
                 results = _do_recognize(pdf_dst, image_name, pdf_pages=pdf_pages)
             else:
                 user_id = get_mcp_user_id()
@@ -237,7 +241,9 @@ def register_ocr_tools(mcp):
         try:
             if ext in ALLOWED_PDF_EXTENSIONS:
                 upload_dir = os.path.dirname(image_path)
-                pdf_pages = _render_pdf_pages(image_path, upload_dir)
+                pdf_pages = _render_pdf_pages(
+                    image_path, upload_dir, display_base=os.path.splitext(filename)[0]
+                )
                 results = _do_recognize(image_path, filename, pdf_pages=pdf_pages)
             else:
                 results = _do_recognize(image_path, filename)

@@ -55,6 +55,8 @@ def init_db():
     2. 检查并强制启用 WAL 模式（旧 db 文件可能仍是 DELETE 模式）
     3. 执行 WAL checkpoint 防止 wal/shm 副文件无限增长
     4. 迁移：添加 ocr_tasks.deleted_at 列（若不存在）
+    5. 迁移：添加 ocr_results.source_filename 列（若不存在）
+       —— 记录上传时的原始文件名，导出时据此命名（Web 端与 MCP 端共用）
     """
     Base.metadata.create_all(bind=engine)
     with engine.connect() as conn:
@@ -71,6 +73,11 @@ def init_db():
         cols = [row[1] for row in conn.execute(text("PRAGMA table_info(ocr_tasks)")).fetchall()]
         if 'deleted_at' not in cols:
             conn.execute(text("ALTER TABLE ocr_tasks ADD COLUMN deleted_at DATETIME"))
+            conn.commit()
+
+        result_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(ocr_results)")).fetchall()]
+        if 'source_filename' not in result_cols:
+            conn.execute(text("ALTER TABLE ocr_results ADD COLUMN source_filename VARCHAR(255)"))
             conn.commit()
 
 

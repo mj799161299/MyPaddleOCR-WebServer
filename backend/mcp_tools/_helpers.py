@@ -125,13 +125,23 @@ def get_mcp_user_id() -> int:
     return _ensure_mcp_user_id()
 
 
-def create_ocr_result_record(db, image_path: str, image_name: str, task_id: int = 0) -> OCRResult:
-    """在数据库中创建一条 OCRResult 记录。task_id=0 表示独立识别（无 task）。"""
+def create_ocr_result_record(
+    db,
+    image_path: str,
+    image_name: str,
+    task_id: int = 0,
+    source_filename: Optional[str] = None,
+) -> OCRResult:
+    """在数据库中创建一条 OCRResult 记录。task_id=0 表示独立识别（无 task）。
+
+    source_filename：用户提交时的原始文件名，用于导出时命名（如 "合同.pdf"）。
+    """
     result = OCRResult(
         user_id=get_mcp_user_id(),
         task_id=task_id,
         image_path=image_path,
         image_name=image_name,
+        source_filename=source_filename or image_name,
         status="processing",
     )
     db.add(result)

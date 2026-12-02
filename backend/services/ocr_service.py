@@ -142,11 +142,26 @@ class OCRService:
         尝试多种方式：
         1. 调用 result.save_to_markdown() 提取图片
         2. 从 result.images 属性读取 PIL Image
-        3. 查找当前工作目录下的 imgs/ 目录
+        3. 查找当前工作目录下的 imgs/ 目录（仅复制 Markdown 真正引用到的图片）
+
+        重要：保存前会清空目标目录，避免重复识别同一页时残留上一次识别的图片，
+        这些残留图片会让导出压缩包混入无关内容。
         """
         import tempfile
         saved_count = 0
         os.makedirs(save_dir, exist_ok=True)
+
+        # 清理历史残留（同一结果重复识别时可能残留旧图片）
+        try:
+            for old in os.listdir(save_dir):
+                old_path = os.path.join(save_dir, old)
+                if os.path.isfile(old_path):
+                    os.remove(old_path)
+        except Exception as e:
+            logger.debug(f"清理旧图片失败: {e}")
+
+        # Markdown 中真正引用到的图片文件名（用于过滤无关图片）
+        referenced = self._referenced_image_names(md_text)
 
         # 方式1: save_to_markdown
         try:
@@ -183,11 +198,15 @@ class OCRService:
                 logger.debug("result.images extraction failed: %s", e)
 
         # 方式3: 查找 CWD 下的 imgs/ 目录
+        # 该目录会累积历次识别产生的所有图片，因此只复制本次 Markdown 引用到的那些，
+        # 否则历史文档的图片会被误挂到当前结果上（进而混进导出压缩包）。
         if saved_count == 0:
             try:
                 cwd_imgs = os.path.join(os.getcwd(), "imgs")
                 if os.path.isdir(cwd_imgs):
                     for fname in os.listdir(cwd_imgs):
+                        if referenced and fname not in referenced:
+                            continue
                         src = os.path.join(cwd_imgs, fname)
                         if os.path.isfile(src):
                             shutil.copy2(src, os.path.join(save_dir, fname))
@@ -198,6 +217,27 @@ class OCRService:
                 logger.debug("cwd/imgs/ scan failed: %s", e)
 
         return saved_count
+
+    @staticmethod
+    def _referenced_image_names(md_text: str) -> set:
+        """提取 Markdown 中引用到的图片文件名集合（basename）。
+
+        同时识别 HTML 风格（<img src="imgs/a.jpg">）与 Markdown 风格（![](imgs/a.jpg)）。
+        """
+        names = set()
+        if not md_text:
+            return names
+        for tag in re.findall(r'<img\b[^>]*>', md_text, flags=re.IGNORECASE):
+            m = re.search(r'src\s*=\s*(["\'])(.*?)\1', tag, flags=re.IGNORECASE | re.DOTALL)
+            if m:
+                base = os.path.basename(m.group(2).replace("\\", "/").strip())
+                if base:
+                    names.add(base)
+        for _alt, src in re.findall(r'!\[([^\]]*)\]\(([^)]*)\)', md_text):
+            base = os.path.basename(src.replace("\\", "/").strip())
+            if base:
+                names.add(base)
+        return names
 
     @staticmethod
     def check_server(server_url: str = None) -> dict:

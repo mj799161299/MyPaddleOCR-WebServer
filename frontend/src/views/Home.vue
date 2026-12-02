@@ -298,6 +298,7 @@ import { showSuccessToast, showFailToast } from 'vant'
 import { useUserStore } from '../stores/user'
 import { useOcrStore } from '../stores/ocr'
 import api from '../api'
+import { parseDownloadFilename, downloadBlob } from '../utils/download'
 
 // ===== 路由与Store初始化 =====
 // router: 页面跳转; userStore: 用户认证/权限; ocrStore: OCR任务提交/查询
@@ -317,6 +318,8 @@ const currentPreview = ref(null)         // 当前预览信息 { url, name, rota
 // -- 识别结果 --
 const currentResult = ref(null)          // 右侧面板当前展示的识别结果
 const fileResults = ref({})              // 以fileId为key的结果缓存，{ [id]: resultObject }
+const currentBatchIds = ref([])          // 最近一次上传的文件ID集合（PDF渲染后的多页同属一批）
+const currentTaskId = ref(null)          // 最近一次识别任务的ID，用于确定整合下载的范围
 const ocrErrors = ref([])                // 识别失败列表，格式化后供错误面板展示
 // -- 识别任务状态 --
 const recognizing = ref(false)           // 是否正在提交/执行识别任务
@@ -629,6 +632,8 @@ async function handleFileUpload(event) {
     const newFiles = res.data
     uploadedFiles.value = [...newFiles, ...uploadedFiles.value]
     selectedIds.value = [...selectedIds.value, ...newFiles.map(f => f.id)]
+    // 记录本次上传的批次：整合下载只打包这一批（PDF 渲染出的所有页都属于同一批）
+    currentBatchIds.value = newFiles.map(f => f.id)
     applySort()
     showSuccessToast(`成功上传 ${files.length} 个文件`)
   } catch (e) {
@@ -697,6 +702,7 @@ async function retryFile(fileId) {
 
     // 轮询结果
     const taskId = task.data.id
+    currentTaskId.value = taskId
     const retryTimer = setInterval(async () => {
       try {
         const taskInfo = await ocrStore.getTask(taskId)
@@ -755,6 +761,8 @@ function clearAll() {
   currentResult.value = null
   fileResults.value = {}
   ocrErrors.value = []
+  currentBatchIds.value = []
+  currentTaskId.value = null
 }
 
 // ===== OCR识别：提交任务 + 轮询进度 =====
@@ -775,6 +783,7 @@ async function startRecognize() {
   try {
     const task = await ocrStore.submitTask(selectedIds.value)
     const taskId = task.id
+    currentTaskId.value = taskId
 
     selectedIds.value.forEach(id => {
       const file = uploadedFiles.value.find(f => f.id === id)
@@ -852,7 +861,7 @@ async function loadTaskResults(taskId) {
 }
 
 // ===== 导出下载 =====
-// 导出单个结果：以blob形式下载，自动触发浏览器下载并显示成功提示
+// 导出单个结果：以blob形式下载，文件名取服务端返回的真实名称（原文件名 + 扩展名）
 async function exportSingleResult(format) {
   showExportDropdown.value = false
   if (!currentResult.value) { showFailToast('没有可导出的结果'); return }
@@ -864,16 +873,9 @@ async function exportSingleResult(format) {
       original: useOriginalExport.value
     }, { responseType: 'blob' })
 
-    const blob = new Blob([response.data])
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
     const extMap = { markdown: 'md', json: 'json', html: 'html', word: 'docx' }
-    link.download = `ocr_result.${extMap[format] || format}`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    window.URL.revokeObjectURL(url)
+    const filename = parseDownloadFilename(response.headers, `ocr_result.${extMap[format] || format}`)
+    downloadBlob(response.data, filename)
     showSuccessToast('下载成功')
   } catch (e) {
     console.error('下载失败', e)
@@ -881,31 +883,42 @@ async function exportSingleResult(format) {
   }
 }
 
-// 整合导出：将所有已完成的结果打包为zip，统一命名"ocr_merged.{格式}.zip"
-async function exportMerge(format) {
-  const completedIds = Object.entries(fileResults.value)
-    .filter(([id, r]) => r.status === 'completed')
-    .map(([id]) => parseInt(id))
+// 取得整合下载的范围：只包含"当前这份文档"已识别的结果
+// 优先级：最近一次上传的批次 > 最近一次识别任务 > 全部已识别结果
+// （批次优先可保证重试某一页后，整合下载仍是整份文档而不是单页）
+function getMergeResultIds() {
+  const completed = Object.entries(fileResults.value)
+    .filter(([, r]) => r.status === 'completed')
 
-  if (completedIds.length === 0) { showFailToast('没有已识别的结果'); return }
+  let scoped = completed
+  if (currentBatchIds.value.length > 0) {
+    const batch = new Set(currentBatchIds.value)
+    const inBatch = completed.filter(([id]) => batch.has(Number(id)))
+    if (inBatch.length > 0) scoped = inBatch
+  } else if (currentTaskId.value !== null) {
+    const inTask = completed.filter(([, r]) => r.task_id === currentTaskId.value)
+    if (inTask.length > 0) scoped = inTask
+  }
+
+  // 按 ID 升序 = 上传顺序（PDF 按页码顺序合并）
+  return scoped.map(([id]) => Number(id)).sort((a, b) => a - b)
+}
+
+// 整合导出：将当前文档所有已完成的结果打包为zip，文件名与上传的PDF/图片同名
+async function exportMerge(format) {
+  const resultIds = getMergeResultIds()
+  if (resultIds.length === 0) { showFailToast('没有已识别的结果'); return }
 
   try {
     const response = await api.post('/api/export/merge', {
-      result_ids: completedIds,
+      result_ids: resultIds,
       format: format,
       original: useOriginalExport.value
     }, { responseType: 'blob' })
 
-    const blob = new Blob([response.data])
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    const extMap2 = { markdown: 'md', json: 'json', html: 'html', word: 'docx' }
-    link.download = `ocr_merged.${extMap2[format] || format}.zip`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    window.URL.revokeObjectURL(url)
+    const extMap = { markdown: 'md', json: 'json', html: 'html', word: 'docx' }
+    const filename = parseDownloadFilename(response.headers, `ocr_merged.${extMap[format] || format}.zip`)
+    downloadBlob(response.data, filename)
     showSuccessToast('整合下载成功')
   } catch (e) {
     console.error('整合下载失败', e)

@@ -98,16 +98,20 @@ async def upload_images(
             try:
                 from services.pdf_service import render_pdf_pages
 
-                # 渲染PDF页面
-                pdf_items = render_pdf_pages(file_path, upload_dir)
+                # 展示名用原始 PDF 名（去掉扩展名），导出时可据此给压缩包命名
+                display_base = os.path.splitext(os.path.basename(file.filename))[0]
 
-                # 为每一页创建数据库记录
+                # 渲染PDF页面
+                pdf_items = render_pdf_pages(file_path, upload_dir, display_base=display_base)
+
+                # 为每一页创建数据库记录（同一 PDF 的所有页共享 source_filename）
                 for item in pdf_items:
                     result = OCRResult(
                         user_id=current_user.id,
                         task_id=0,  # 临时任务ID，后续创建任务时更新
                         image_path=item["file_path"],
                         image_name=item["file_name"],
+                        source_filename=file.filename,
                         status="uploaded"
                     )
                     db.add(result)
@@ -131,6 +135,7 @@ async def upload_images(
                 task_id=0,  # 临时任务ID，后续创建任务时更新
                 image_path=file_path,
                 image_name=file.filename,
+                source_filename=file.filename,
                 status="uploaded"
             )
             db.add(result)

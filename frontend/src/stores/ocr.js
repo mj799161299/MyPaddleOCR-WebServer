@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import api from '../api'
+import { parseDownloadFilename, downloadBlob } from '../utils/download'
 
 export const useOcrStore = defineStore('ocr', () => {
   const uploadedImages = ref([])
@@ -77,24 +78,10 @@ export const useOcrStore = defineStore('ocr', () => {
       responseType: 'blob'
     })
 
-    // 创建下载链接
-    const url = window.URL.createObjectURL(new Blob([res.data]))
-    const link = document.createElement('a')
-    link.href = url
-
-    // 获取文件名
-    const contentDisposition = res.headers['content-disposition']
-    let filename = `ocr_result.${format === 'markdown' ? 'md' : format}`
-    if (contentDisposition) {
-      const match = contentDisposition.match(/filename=(.+)/)
-      if (match) filename = match[1]
-    }
-
-    link.setAttribute('download', filename)
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    window.URL.revokeObjectURL(url)
+    // 文件名优先取服务端返回的真实名称（原文件名 + 扩展名）
+    const fallback = `ocr_result.${format === 'markdown' ? 'md' : format}`
+    const filename = parseDownloadFilename(res.headers, fallback)
+    downloadBlob(res.data, filename)
   }
 
   // 删除任务

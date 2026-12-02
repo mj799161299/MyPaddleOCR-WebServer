@@ -125,9 +125,11 @@ const isAllSelected = computed({
 })
 
 // 获取图片URL
+// 后端路径分隔符随操作系统变化（Windows 为 \，Linux/Docker 为 /），需统一后再取末两级
 function getImageUrl(path) {
   if (!path) return ''
-  const parts = path.split('\\')
+  const normalized = path.replace(/\\/g, '/')
+  const parts = normalized.split('/')
   const userId = parts[parts.length - 2]
   const filename = parts[parts.length - 1]
   return `/uploads/${userId}/${filename}`

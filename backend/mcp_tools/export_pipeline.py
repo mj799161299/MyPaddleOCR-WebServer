@@ -2,6 +2,10 @@
 
 与 backend/routers/export.py 共享相同的清洗逻辑：图片路径重写、
 display formula 包裹、bare LaTeX 包裹、$ $ 清理等。
+
+文件命名规则与 Web 端保持一致：
+- 合并导出 ZIP：<源文件名>.zip（如 合同.zip），包内主文件 <源文件名>.<ext>
+- 仅打包**结果 Markdown 真正引用到**的图片，避免无关图片混入
 """
 import os
 import re
@@ -9,6 +13,7 @@ import uuid
 import shutil
 import zipfile
 import logging
+from types import SimpleNamespace
 from typing import Optional
 
 from config import settings
@@ -17,10 +22,15 @@ from services.ocr_service import (
     _wrap_bare_latex,
     _wrap_display_formulas,
 )
+from utils.export_helpers import (
+    FORMAT_EXT_MAP,
+    collect_result_images,
+    rewrite_image_tags,
+    merge_base_name,
+)
 from mcp_tools._helpers import (
     get_mcp_export_dir,
     default_export_path,
-    get_mcp_user_id,
     safe_move,
 )
 
@@ -72,32 +82,32 @@ def _build_export_input(cleaned_results: list[dict]) -> list[dict]:
     ]
 
 
-def _prepare_temp_dir_with_images(cleaned_results: list[dict]) -> tuple[str, str]:
-    """为 export_word / export_zip 创建临时目录并复制 PaddleOCR 提取的图片。
+def _as_result_proxy(r: dict) -> SimpleNamespace:
+    """把 dict 形式的清洗结果包装成 collect_result_images 需要的对象。"""
+    return SimpleNamespace(
+        id=r.get("id"),
+        user_id=r.get("user_id"),
+        image_path=r.get("image_path", ""),
+        image_name=r.get("image_name", ""),
+        source_filename=r.get("source_filename"),
+    )
 
-    Returns:
-        (temp_dir, imgs_dir) — temp_dir 是 export_word 的 image_dir；imgs_dir 是图片子目录
+
+def _prepare_images(cleaned_results: list[dict], temp_dir: str) -> list[dict]:
+    """复制各结果引用到的图片到 temp_dir/imgs/，并返回重写引用后的结果列表。
+
+    只复制 Markdown 真正引用到的图片（避免历史遗留图片混入导出包），
+    图片命名与 Markdown 中的引用保持一致（pandoc / Markdown 渲染器均可正常加载）。
     """
-    export_dir = get_mcp_export_dir()
-    temp_id = uuid.uuid4().hex[:8]
-    temp_dir = os.path.join(export_dir, f"_tmp_{temp_id}")
     imgs_dir = os.path.join(temp_dir, "imgs")
-    os.makedirs(temp_dir, exist_ok=True)
-
-    for r in cleaned_results:
-        rid = r.get("id")
-        result_imgs_dir = os.path.join(
-            settings.UPLOAD_DIR, str(get_mcp_user_id()), "imgs", str(rid)
+    prepared = []
+    for idx, r in enumerate(cleaned_results):
+        md_text = r.get("markdown_text", "")
+        mapping, fallback_rel = collect_result_images(
+            _as_result_proxy(r), md_text, imgs_dir, idx + 1, settings.UPLOAD_DIR
         )
-        if not os.path.isdir(result_imgs_dir):
-            continue
-        for fname in os.listdir(result_imgs_dir):
-            src = os.path.join(result_imgs_dir, fname)
-            if not os.path.isfile(src):
-                continue
-            dst = os.path.join(imgs_dir, f"r{rid}_{fname}")
-            shutil.copy2(src, dst)
-    return temp_dir, imgs_dir
+        prepared.append({**r, "markdown_text": rewrite_image_tags(md_text, mapping, fallback_rel)})
+    return prepared
 
 
 def export_single(
@@ -116,31 +126,41 @@ def export_single(
         {"file_path": abs_path, "size_bytes": int, "format": str}
     """
     fmt = fmt.lower()
-    ext_map = {"markdown": "md", "html": "html", "json": "json", "word": "docx"}
-    if fmt not in ext_map:
-        raise ValueError(f"Unsupported format: {fmt}. Supported: {', '.join(ext_map)}")
-
-    ext = ext_map[fmt]
-    output_file = default_export_path(ext)
-    export_input = _build_export_input(cleaned_results)
-
-    if fmt == "markdown":
-        content = "\n\n---\n\n".join(
-            r["markdown_text"] for r in export_input if r.get("markdown_text")
+    if fmt not in FORMAT_EXT_MAP:
+        raise ValueError(
+            f"Unsupported format: {fmt}. Supported: {', '.join(FORMAT_EXT_MAP)}"
         )
-        with open(output_file, "w", encoding="utf-8") as f:
-            f.write(content)
-    elif fmt == "html":
-        ExportService.export_html(export_input, output_file, wrap_bare=False)
-    elif fmt == "json":
-        ExportService.export_json(export_input, output_file)
-    elif fmt == "word":
+
+    ext = FORMAT_EXT_MAP[fmt]
+    export_input = _build_export_input(cleaned_results)
+    temp_dir = None
+
+    if fmt == "word":
+        # Word 导出需要真实图片文件：先落盘并重写引用，再交给 pandoc
         if not shutil.which("pandoc"):
             raise RuntimeError("Word export requires pandoc on PATH")
-        temp_dir, _ = _prepare_temp_dir_with_images(cleaned_results)
-        try:
+        temp_dir = os.path.join(get_mcp_export_dir(), f"_tmp_{uuid.uuid4().hex[:8]}")
+        os.makedirs(temp_dir, exist_ok=True)
+        prepared = _prepare_images(cleaned_results, temp_dir)
+        export_input = _build_export_input(prepared)
+
+    output_file = default_export_path(ext)
+
+    try:
+        if fmt == "markdown":
+            content = "\n\n---\n\n".join(
+                r["markdown_text"] for r in export_input if r.get("markdown_text")
+            )
+            with open(output_file, "w", encoding="utf-8") as f:
+                f.write(content)
+        elif fmt == "html":
+            ExportService.export_html(export_input, output_file, wrap_bare=False)
+        elif fmt == "json":
+            ExportService.export_json(export_input, output_file)
+        else:  # word
             ExportService.export_word(export_input, output_file, image_dir=temp_dir)
-        finally:
+    finally:
+        if temp_dir:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
     final_path = output_file
@@ -159,48 +179,57 @@ def export_merged_zip(
     cleaned_results: list[dict],
     save_path: Optional[str] = None,
 ) -> dict:
-    """多结果合并导出为 ZIP：{ocr_result.{ext}, imgs/...}。"""
-    fmt = fmt.lower()
-    ext_map = {"markdown": "md", "html": "html", "json": "json", "word": "docx"}
-    if fmt not in ext_map:
-        raise ValueError(f"Unsupported format: {fmt}. Supported: {', '.join(ext_map)}")
+    """多结果合并导出为 ZIP：{<源文件名>.<ext>, imgs/...}。
 
-    ext = ext_map[fmt]
+    - ZIP 内主文件按源文件名命名（上传 PDF 用 PDF 名，多图以第一张为准）
+    - imgs/ 目录只包含各结果 Markdown 真正引用到的图片
+    """
+    fmt = fmt.lower()
+    if fmt not in FORMAT_EXT_MAP:
+        raise ValueError(
+            f"Unsupported format: {fmt}. Supported: {', '.join(FORMAT_EXT_MAP)}"
+        )
+
+    ext = FORMAT_EXT_MAP[fmt]
     export_dir = get_mcp_export_dir()
     temp_id = uuid.uuid4().hex[:8]
     temp_dir = os.path.join(export_dir, f"_tmp_{temp_id}")
     os.makedirs(temp_dir, exist_ok=True)
 
-    export_input = _build_export_input(cleaned_results)
-    output_file = os.path.join(temp_dir, f"ocr_result.{ext}")
-
-    if fmt == "markdown":
-        content = "\n\n---\n\n".join(r["markdown_text"] for r in export_input)
-        with open(output_file, "w", encoding="utf-8") as f:
-            f.write(content)
-    elif fmt == "html":
-        ExportService.export_html(export_input, output_file, wrap_bare=False)
-    elif fmt == "json":
-        ExportService.export_json(export_input, output_file)
-    elif fmt == "word":
-        if not shutil.which("pandoc"):
+    try:
+        if fmt == "word" and not shutil.which("pandoc"):
             raise RuntimeError("Word export requires pandoc on PATH")
-        imgs_dir, _ = _prepare_temp_dir_with_images(cleaned_results)
-        try:
-            ExportService.export_word(export_input, output_file, image_dir=imgs_dir)
-        finally:
-            shutil.rmtree(imgs_dir, ignore_errors=True)
 
-    # 打包为 ZIP
-    zip_path = os.path.join(export_dir, f"ocr_results_{temp_id}.zip")
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-        for root, _, files in os.walk(temp_dir):
-            for fname in files:
-                fpath = os.path.join(root, fname)
-                arc = os.path.relpath(fpath, temp_dir)
-                zipf.write(fpath, arc)
+        # 图片落盘 + 引用重写（Word 也需要，保证 pandoc 能找到图片）
+        prepared = _prepare_images(cleaned_results, temp_dir)
+        export_input = _build_export_input(prepared)
 
-    shutil.rmtree(temp_dir, ignore_errors=True)
+        base_name = merge_base_name(
+            [_as_result_proxy(r) for r in cleaned_results]
+        )
+        output_file = os.path.join(temp_dir, f"{base_name}.{ext}")
+
+        if fmt == "markdown":
+            content = "\n\n---\n\n".join(r["markdown_text"] for r in export_input)
+            with open(output_file, "w", encoding="utf-8") as f:
+                f.write(content)
+        elif fmt == "html":
+            ExportService.export_html(export_input, output_file, wrap_bare=False)
+        elif fmt == "json":
+            ExportService.export_json(export_input, output_file)
+        else:  # word
+            ExportService.export_word(export_input, output_file, image_dir=temp_dir)
+
+        # 打包为 ZIP（临时目录之外，避免把 zip 打进自己）
+        zip_path = os.path.join(export_dir, f"{base_name}.zip")
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
+            for root, _dirs, files in os.walk(temp_dir):
+                for fname in files:
+                    fpath = os.path.join(root, fname)
+                    arc = os.path.relpath(fpath, temp_dir)
+                    zipf.write(fpath, arc)
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
     final_path = zip_path
     if save_path:
